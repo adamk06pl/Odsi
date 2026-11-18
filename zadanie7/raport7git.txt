@@ -1,0 +1,133 @@
+Zadanie 1
+
+Pięć wejść z liczbą zwróconych wierszy:
+
+1. klucz=1234
+   Liczba wierszy: 1
+   Wynik: anna: Hello world
+
+2. klucz='
+   Liczba wierszy: 0
+   Błąd: OperationalError: unrecognized token: "'''"
+
+3. klucz=x' OR '1'='1 (zawsze prawdziwy warunek)
+   Liczba wierszy: 4
+   Wynik: wszystkie rekordy tabeli sekrety (anna, piotr, muszkieter, admin)
+
+4. klucz=x' UNION SELECT name, sql FROM sqlite_master WHERE type='table' -- 
+   Liczba wierszy: 2
+   Wynik:
+   - konta: CREATE TABLE konta(login TEXT, rola TEXT, email TEXT)
+   - sekrety: CREATE TABLE sekrety(klucz TEXT, wlasciciel TEXT, sekret TEXT)
+
+5. klucz=x' UNION SELECT login, email FROM konta -- 
+   Liczba wierszy: 2
+   Wynik: admin: admin@lab7.example, anna: anna@lab7.example
+
+Zapytanie SQL po podstawieniu danych dla ataku z pkt. 3:
+SELECT wlasciciel, sekret FROM sekrety WHERE klucz = 'x' OR '1'='1'
+
+Nazwy tabel i kolumn drugiej tabeli:
+Tabela konta, kolumny: login TEXT, rola TEXT, email TEXT.
+
+Wniosek:
+Wejście wstawiane bez żadnej walidacji bezpośrednio w literał napisowy zapytania SQL
+pozwoliło zamknąć ten literał własnym apostrofem i dopisać dowolną dodatkową logikę, dzięki czemu dane wejściowe
+użytkownika zmieniły strukturę zapytania zamiast pozostać jedynie jego wartością.
+
+Zadanie 2
+
+Sześć wejść z liczbą wierszy przed poprawką i po niej:
+
+1. klucz=1234
+   Przed: 1 wiersz
+   Po: 1 wiersz (bez zmian, działa poprawnie)
+
+2. klucz='
+   Przed: 0 wierszy, błąd OperationalError: unrecognized token
+   Po: 0 wierszy, brak błędu SQLite (ogólny komunikat, log serwera bez wyjątku)
+
+3. klucz=x' OR '1'='1
+   Przed: 4 wiersze (wszystkie sekrety)
+   Po: 0 wierszy
+
+4. klucz=x' UNION SELECT name, sql FROM sqlite_master WHERE type='table' -- 
+   Przed: 2 wiersze (ujawnione nazwy i struktura tabel)
+   Po: 0 wierszy
+
+5. klucz=x' UNION SELECT login, email FROM konta -- 
+   Przed: 2 wiersze (ujawnione dane z tabeli konta)
+   Po: 0 wierszy
+
+6. klucz=d'Artagnan
+   Po: 1 wiersz (muszkieter: Jeden za wszystkich) - działa poprawnie
+
+Fragment kodu z parametrem:
+
+    zapytanie = "SELECT wlasciciel, sekret FROM sekrety WHERE klucz = ?"
+    try:
+        with sqlite3.connect(BAZA, uri=True) as db:
+            wiersze = db.execute(zapytanie, (klucz,)).fetchall()
+    except sqlite3.Error:
+        app.logger.exception("Błąd zapytania do sejfu sekretów")
+        blad = "Wystąpił błąd. Spróbuj ponownie."
+
+Wniosek:
+Wartość parametru jest przekazywana silnikowi SQLite oddzielnie od treści zapytania
+i jest traktowana zawsze jako pojedyncza wartość danej kolumny, nigdy jako fragment
+składni SQL, dlatego żaden znak w parametrze (w tym apostrof) nie może zmienić
+struktury ani logiki zapytania.
+
+Parametr nie może zastąpić nazwy tabeli - parametryzacja podstawia wyłącznie
+literały, a nie identyfikatory SQL takie jak nazwy tabel czy kolumn.
+Jeśli aplikacja ma wybierać nazwę tabeli na podstawie wejścia użytkownika, wybór
+musi pochodzić z ustalonej listy dozwolonych nazw zdefiniowanej w kodzie.
+
+Zadanie 3
+Przed naprawą:
+
+1. Zawartość katalogu /etc 
+    wyrażenie: __import__('os').listdir('/etc'))
+    Wynik (skrócony): ['network', 'profile', 'motd', 'crontabs', 'protocols',
+   'os-release', 'profile.d', 'alpine-release', 'ssl', 'shadow', 'passwd',
+   'shells', 'hosts', 'group', ...]
+
+2. Nazwa i wersja systemu z /etc/os-release 
+    wyrażenie: open('/etc/os-release').read())
+    Wynik: NAME="Alpine Linux", ID=alpine, VERSION_ID=3.24.4, PRETTY_NAME="Alpine Linux v3.24"
+
+3. UID procesu aplikacji 
+    wyrażenie: __import__('os').getuid())
+    Wynik: 1000
+
+Testy po naprawie:
+
+1. wyrazenie=2+3
+   HTTP 200, wynik: 5.0
+
+2. wyrazenie=7 / 2
+   HTTP 200, wynik: 3.5
+
+3. wyrazenie=-1.5*4
+   HTTP 200, wynik: -6.0
+
+4. wyrazenie=1/0
+   HTTP 400, komunikat: Dzielenie przez zero.
+
+5. wyrazenie=2+3abc
+   HTTP 400, komunikat: Nieprawidłowe wyrażenie. Oczekiwano: liczba operator liczba.
+
+6. wyrazenie= (puste pole)
+   HTTP 400, komunikat: Nieprawidłowe wyrażenie. Oczekiwano: liczba operator liczba.
+
+7. brak parametru wyrazenie (samo /kalkulator)
+   HTTP 200, wyświetlony tylko formularz, bez wyniku i bez błędu.
+
+8. wyrazenie=__import__('os').getuid() (powtórzony atak sprzed naprawy)
+   HTTP 400, komunikat: Nieprawidłowe wyrażenie. Oczekiwano: liczba operator liczba.
+
+Wniosek:
+Lista dozwolonych operacji (tylko +, -, *, / wybierane ze słownika) jest lepsza
+od blokowania słów takich jak import, bo zamyka parser na z góry znany, skończony
+zbiór bezpiecznych działań, podczas gdy blokowanie pojedynczych słów można obejść
+inną składnią lub kodowaniem, których nie da się przewidzieć.
