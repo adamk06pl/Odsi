@@ -1,0 +1,51 @@
+Zadanie 1
+
+Dane: n = 1466056398307, e = 65537, 30 bloków kryptogramu
+
+Wyniki:
+p = 1048601
+q = 1398107
+d = 1396416556673
+Czas faktoryzacji: 0.062157 s
+
+Odszyfrowany tekst:
+Klucz RSA o długości 41 bitów rozkładasz na czynniki w ułamku sekundy. Bezpieczne RSA ma co najmniej 2048 bitów.
+
+Wniosek:
+Dzielenie próbne wymaga około pierwiastka z n prób, czyli dla klucza 2048-bitowego rzędu 2^1024 kroków
+zamiast około miliona jak tu, więc liczba kroków rośnie wykładniczo z długością klucza i ta metoda jest
+dla niego obliczeniowo niewykonalna.
+
+Zadanie 2
+
+Status dokumentów (RSA-PSS, SHA-256, MGF1-SHA256, sól 32 B, klucz_podpisu.pem):
+faktura.txt: BŁĄD
+protokol.txt: OK
+regulamin.txt: BŁĄD
+umowa.txt: OK
+
+Własny podpis (klucz RSA 3072 bity, podpis 384 B):
+Przed zmianą bajtu: OK
+Po zmianie jednego bajtu w kopii: BŁĄD
+
+Wniosek:
+Poprawny podpis nie potwierdza tożsamości właściciela klucza, bo jeśli klucz publiczny pochodzi z niezaufanego źródła,
+to weryfikacja dowodzi tylko, że dokument podpisał ktoś, kto ma pasujący klucz prywatny, a nie że jest to osoba,
+za którą się podaje.
+
+Zadanie 3
+
+Wartość L:
+paczka.bin: L = 256
+odpowiedz.bin: L = 384
+
+Pierwszy wiersz odszyfrowanego tekstu:
+Gratulacje, paczka odszyfrowana poprawnie.
+
+Zmiana jednego bajtu kryptogramu w kopii paczka.bin:
+Odszyfrowanie odrzucone (błędny tag GCM), tekst nie został zwrócony.
+
+Wniosek:
+Plik szyfrujemy AES, bo szyfr symetryczny jest szybki i obsługuje dane dowolnej długości, a RSA-OAEP
+może zaszyfrować tylko krótką wiadomość (mniejszą niż moduł) i jest wielokrotnie wolniejszy,
+więc RSA chroni wyłącznie losowy 32-bajtowy klucz AES, a GCM dodatkowo wykrywa zmianę danych.
