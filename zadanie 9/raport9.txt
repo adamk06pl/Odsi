@@ -1,0 +1,75 @@
+Zadanie 1
+
+Polecenia OpenSSL (docker compose run --rm narzedzia ...; hasło CA podawane interaktywnie):
+genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -aes-256-cbc -out ca.key
+req -new -x509 -key ca.key -sha256 -days 30 -subj "/CN=Lab9 CA adamk06pl" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" -out ca.crt
+genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out serwer.key
+req -new -key serwer.key -subj "/CN=localhost" -out serwer.csr
+x509 -req -in serwer.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 30 -sha256 -extfile serwer.ext -out serwer.crt
+verify -CAfile ca.crt -purpose sslserver serwer.crt
+x509 -in serwer.crt -noout -text
+
+Wyniki:
+verify -CAfile ca.crt -purpose sslserver serwer.crt: serwer.crt: OK
+Issuer: CN=Lab9 CA adamk06pl
+Subject: CN=localhost
+Ważność: 5 grudnia 2026 - 4 stycznia 2027 (30 dni), podpis ecdsa-with-SHA256
+SAN: DNS:localhost
+EKU: TLS Web Server Authentication (serverAuth)
+Key Usage (critical): Digital Signature
+Basic Constraints (critical): CA:FALSE
+
+Wniosek:
+Certyfikat serwera ma CA:FALSE, bo służy tylko do uwierzytelnienia serwera i nie może
+podpisywać innych certyfikatów, więc nawet po wycieku klucza serwera atakujący nie wystawi
+certyfikatów, którym ufają klienci zaufani wobec tego CA.
+
+Zadanie 2
+
+Próby curl (port 8443):
+1. --cacert ca.crt, https://localhost:8443/: HTTP 200, exit=0
+2. bez wskazania CA, https://localhost:8443/: brak HTTP (000), curl (60) unable to get local
+   issuer certificate (20), exit=60
+3. --cacert ca.crt, https://127.0.0.1:8443/: brak HTTP (000), curl (60) no alternative
+   certificate subject name matches target IPv4 address '127.0.0.1', exit=60
+
+Wersja TLS i weryfikacja (s_client -verify_hostname localhost -verify_return_error):
+Protocol version: TLSv1.3, szyfr TLS_AES_256_GCM_SHA384
+Peer certificate: CN=localhost, Verification: OK, Verified peername: localhost, exit=0
+
+Wpis logu:
+::1 [05/Dec/2026:19:30:28 +0000] "GET / HTTP/1.1" 200 TLSv1.3 klient="-" weryfikacja=NONE
+
+Wniosek:
+Poza poprawnym podpisem klient sprawdza, czy wystawca jest wśród zaufanych CA oraz czy nazwa,
+z którą się łączy, występuje w SAN certyfikatu (a także ważność i przeznaczenie EKU), dlatego
+próba 2 (nieznane CA) i próba 3 (adres IP spoza SAN) zostały odrzucone.
+
+Zadanie 3
+
+Certyfikat klienta: CN=student-adamk06pl, EKU clientAuth, CA:FALSE
+verify -CAfile ca.crt -purpose sslclient klient.crt: klient.crt: OK
+
+Próby curl (port 9443, zawsze z --cacert ca.crt):
+1. bez certyfikatu klienta: brak HTTP (000), curl (56) tlsv13 alert certificate required,
+   exit=56
+2. certyfikat z mojego CA (klient.crt): HTTP 200, exit=0
+3. certyfikat z obcego CA (klient-obcy.crt): brak HTTP (000), curl (56) tlsv1 alert unknown ca,
+   exit=56
+Kontrola: port 8443 bez certyfikatu klienta nadal działa: HTTP 200, exit=0
+
+Wpisy logu:
+Poprawny klient:
+::1 [05/Dec/2026:20:08:46 +0000] "GET / HTTP/1.1" 200 TLSv1.3 klient="student-adamk06pl" weryfikacja=SUCCESS
+Brak certyfikatu klienta:
+AH02008: SSL library error 1 in handshake
+SSL Library Error: error:0A0000C7:SSL routines::peer did not return a certificate
+Obcy certyfikat:
+AH02276: Certificate Verification: Error (20): unable to get local issuer certificate
+[subject: CN=klient-obcy / issuer: CN=Obce CA (fikcyjne)]
+SSL Library Error: error:0A000086:SSL routines::certificate verify failed
+
+Wniosek:
+Poprawny certyfikat klienta potwierdza tożsamość, bo jest podpisany przez zaufane CA, a klient
+dowodzi posiadania klucza prywatnego, ale to tylko uwierzytelnienie; prawo dostępu do zasobu
+to osobna decyzja (autoryzacja), którą serwer musi podjąć np. regułą Require dla konkretnego CN.
