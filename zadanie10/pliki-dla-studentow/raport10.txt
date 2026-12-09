@@ -1,0 +1,59 @@
+Zadanie 1
+
+Dane: dane.bin (1 MiB), AES-256-ECB bez dopełnienia, porcje 64 KiB, pula 4 pracowników
+
+Wyniki:
+Liczba porcji: 16
+Rownolegle == sekwencyjne: True
+SHA-256 kryptogramu (16 zn.): 393bf238029cfbf8
+Wszystkich blokow: 65536
+Roznych blokow: 32768
+
+Wniosek:
+ECB można zrównoleglić, bo każdy blok 16 B jest szyfrowany niezależnie tym samym kluczem i nie zależy od innych bloków,
+a 32768 różnych bloków z 65536 pokazuje, że identyczne bloki tekstu jawnego dają identyczne bloki kryptogramu,
+więc ECB ujawnia powtórzenia i wzorce w danych.
+
+Zadanie 2
+
+Dane: cbc.bin, AES-256-CBC, padding PKCS#7 usunięty jeden raz po złożeniu całości, porcje 64 KiB, pula 4 pracowników
+(IV porcji 0 to IV ze wspólnych parametrów, IV porcji i > 0 to ostatni blok 16 B kryptogramu porcji i - 1)
+
+Wyniki:
+Rozmiar kryptogramu: 1359856 | porcji: 21
+Rownolegle == sekwencyjne: True
+Dlugosc tekstu [B]: 1359846
+SHA-256 tekstu (16 zn.): 829b2726e1c41c53
+Ostatni wiersz: Wiersz 16384: koniec pliku, słowo kontrolne RUBIN-2048.
+
+Wniosek:
+Szyfrowania CBC nie da się zrównoleglić, bo C_i = E(P_i XOR C_(i-1)) wymaga poprzedniego bloku kryptogramu,
+którego jeszcze nie ma, a deszyfrowanie można, bo P_i = D(C_i) XOR C_(i-1) korzysta tylko z bloków kryptogramu,
+które już leżą w pliku, więc porcje liczą się niezależnie.
+
+Zadanie 3
+
+Dane: dane.bin, AES-256-CTR, nonce 8 B + numer bloku 8 B (big-endian), porcja zaczynająca się od bajtu o startuje od numeru bloku o / 16
+
+Wyniki (krok 1, porcje 64 KiB, pula 4):
+Rownolegle == sekwencyjne: True
+SHA-256 (16 zn.): 49a720d2ee1b6680
+Roznych blokow: 65536 z 65536
+
+Wyniki (pomiar, 8 MiB losowych danych, porcja 256 KiB, 3 powtórzenia):
+Sekwencyjnie: czasy [0.0016, 0.0017, 0.0018]
+Sekwencyjnie: mediana 0.0017 s, 4720.9 MiB/s, zgodne z wzorcem: True
+Pula 1: przetwarzanie czasy [0.0145, 0.014, 0.0141]
+Pula 1: calosc czasy [0.0898, 0.0837, 0.0904]
+Pula 1: mediana przetwarzania 0.0141 s (565.8 MiB/s), mediana calosci 0.0898 s (89.1 MiB/s), zgodne z sekwencyjnym: True
+Pula 4: przetwarzanie czasy [0.0124, 0.0106, 0.0106]
+Pula 4: calosc czasy [0.1017, 0.0984, 0.0869]
+Pula 4: mediana przetwarzania 0.0106 s (756.9 MiB/s), mediana calosci 0.0984 s (81.3 MiB/s), zgodne z sekwencyjnym: True
+
+Rdzenie CPU: 8
+Jezyk: Python 3.9.6 | pula: multiprocessing.Pool (procesy)
+
+Wniosek:
+Równoległość opłaca się, gdy obliczenia na porcję są dużo droższe niż przesłanie danych do pracowników i złączenie wyników,
+a w moim pomiarze AES jest sprzętowo przyspieszony (8 MiB w około 1,7 ms), więc dominował koszt kopiowania danych między procesami,
+a w czasie całości także start i zamknięcie puli; pula 4 była szybsza od puli 1, ale obie wolniejsze od wersji sekwencyjnej.
